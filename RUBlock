@@ -1,0 +1,15 @@
+class RUBlock(nn.Module):
+
+    def __init__(self, in_ch: int, out_ch: int):
+        super().__init__()
+        self.main = nn.Sequential(
+            nn.Conv2d(in_ch, out_ch, 3, padding=1),
+            nn.GELU(),
+            nn.Conv2d(out_ch, out_ch, 3, padding=1),
+        )
+        self.cbam = CBAM(out_ch)
+        self.shortcut = nn.Conv2d(in_ch, out_ch, 1)
+        self.activation = nn.GELU()
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.activation(self.cbam(self.main(x)) + self.shortcut(x))
