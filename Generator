@@ -1,1 +1,53 @@
+class HYLNetGenerator(nn.Module):
 
+    def __init__(self, in_ch: int = 2, base_ch: int = 64, *, depth: int = 6,
+                 num_heads: int = 16, mlp_ratio: float = 2.0):
+        super().__init__()
+        if in_ch != 2:
+            raise ValueError("请提供 cos 和 sin")
+        if base_ch < 1:
+            raise ValueError("base_ch 需要为正整数")
+        c1, c2, c3, c4 = (base_ch * factor for factor in (1, 2, 4, 5))
+        embed_dim = 6 * base_ch
+
+        self.enc1 = nn.Sequential(
+            nn.Conv2d(in_ch, c1, 7, padding=3),
+            nn.InstanceNorm2d(c1),
+            nn.GELU(),
+        )
+        self.enc2 = _encoder(c1, c2)
+        self.enc3 = _encoder(c2, c3)
+        self.enc4 = nn.Sequential(
+            nn.Conv2d(c3, c4, 3, stride=2, padding=1),
+            RUBlock(c4, c4),
+            STDM(c4, texture_weight=0.5),
+        )
+        self.gvt = GVT(c4, embed_dim, depth, num_heads, mlp_ratio)
+        self.ag1 = AttentionGate(embed_dim, c4)
+        self.dec1 = _decoder(embed_dim + c4, c3)
+        self.ag2 = AttentionGate(c3, c3)
+        self.dec2 = _decoder(c3 + c3, c2)
+        self.ag3 = AttentionGate(c2, c2)
+        self.dec3 = _decoder(c2 + c2, c2)
+        self.ag4 = AttentionGate(c2, c1)
+        self.dec4 = nn.Conv2d(c2 + c1, 2, 7, padding=3)
+
+    def forward(self, x: Tensor, epoch: int = 0) -> Tensor:
+        _check_components(x)
+        e1 = self.enc1(x)               
+        e2 = self.enc2(e1)                
+        e3 = self.enc3(e2)                
+        e4 = self.enc4(e3)                
+        z = self.gvt(e4)
+
+        e4_gated = self.ag1(z, e4)
+        d1 = self.dec1(torch.cat((z, e4_gated), dim=1))
+        x = _upsample_to(d1, e3)
+        d2 = self.dec2(torch.cat((x, self.ag2(x, e3)), dim=1))
+        x = _upsample_to(d2, e2)
+        d3 = self.dec3(torch.cat((x, self.ag3(x, e2)), dim=1))
+        x = _upsample_to(d3, e1)
+        return self.dec4(torch.cat((x, self.ag4(x, e1)), dim=1))
+
+    def forward_phase(self, phase_rad: Tensor) -> Tensor:
+        return components_to_phase(self(phase_to_components(phase_rad)))
