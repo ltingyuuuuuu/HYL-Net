@@ -1,0 +1,29 @@
+class Discriminator(nn.Module):
+    
+    def __init__(self, in_ch: int = 2):
+        super().__init__()
+        if in_ch != 2:
+            raise ValueError("通道顺序为 cos、sin。")
+
+        def conv(cin: int, cout: int, stride: int) -> nn.Module:
+            return spectral_norm(nn.Conv2d(cin, cout, 4, stride=stride, padding=1))
+
+        self.model = nn.Sequential(
+            conv(in_ch, 64, 2),     
+            nn.LeakyReLU(0.2),
+            conv(64, 128, 2),        
+            nn.BatchNorm2d(128),
+            nn.LeakyReLU(0.2),
+            conv(128, 256, 2),      
+            nn.BatchNorm2d(256),
+            nn.LeakyReLU(0.2),
+            conv(256, 512, 1),      
+            nn.BatchNorm2d(512),
+            nn.LeakyReLU(0.2),
+            conv(512, 1, 1),        
+        )
+
+    def forward(self, x: Tensor) -> Tensor:
+        if x.ndim != 4 or x.size(1) != 2 or not x.is_floating_point():
+            raise ValueError("通道依次为 cos、sin。")
+        return self.model(x)
