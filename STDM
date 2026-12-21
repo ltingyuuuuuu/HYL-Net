@@ -1,0 +1,13 @@
+class STDM(nn.Module):
+
+    def __init__(self, channels: int, texture_weight: float = 0.5):
+        super().__init__()
+        self.pool = nn.AvgPool2d(3, stride=1, padding=1, count_include_pad=False)
+        self.structure = nn.Conv2d(channels, channels, 3, padding=1)
+        self.texture = nn.Conv2d(channels, channels, 3, padding=1)
+        self.texture_weight = texture_weight
+
+    def forward(self, x: Tensor) -> Tensor:
+        base = self.pool(x)
+        detail = x - base
+        return x + self.structure(base) + self.texture_weight * self.texture(detail)
